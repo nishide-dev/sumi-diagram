@@ -113,6 +113,10 @@ const SUPPORTED_HINT =
 const ACCENT_HINT =
   "Accents (\\hat, \\tilde, \\bar, \\dot, \\ddot, \\vec) go over one character or command, e.g. \\hat{y} or \\bar\\theta; wide accents such as \\widehat{xy} are not supported.";
 const DOLLAR_HINT = "Write \\$ for a literal dollar sign.";
+/** Greek and Coptic (U+0370 …): a Greek character typed directly that label math has no command for. */
+const GREEK_BLOCK = /^[Ͱ-Ͽ]$/u;
+const GREEK_HINT =
+  "Label math takes the Greek letters it has commands for, as commands or typed: \\alpha … \\omega, \\varepsilon, \\vartheta, \\varpi, \\varrho, \\varsigma, \\varphi and \\Gamma, \\Delta, \\Theta, \\Lambda, \\Xi, \\Pi, \\Sigma, \\Upsilon, \\Phi, \\Psi, \\Omega. Capitals that look like Latin letters (Α, Β, Ε, …) and omicron are written as the Latin letter, as in TeX: A, o, \\mathbf{A}.";
 
 class MathError extends Error {
   constructor(
@@ -462,7 +466,7 @@ class MathParser {
       start,
       start + char.length,
       `The character "${char}" is not supported in label math.`,
-      "Put text in \\text{…}, or move it outside the $…$.",
+      GREEK_BLOCK.test(char) ? GREEK_HINT : "Put text in \\text{…}, or move it outside the $…$.",
     );
   }
 
@@ -533,6 +537,10 @@ class MathParser {
       case "mathrm":
       case "mathit":
       case "operatorname": {
+        // A function name has no bold or calligraphic form, like `\log` (#670).
+        if (name === "operatorname" && isAlphabet(font)) {
+          this.#notInAlphabet(`"\\${name}{…}"`, font, start, end);
+        }
         const inner = this.#braced(name, start, (opened) =>
           this.#list("group", script, name === "mathit" ? "it" : "rm", opened),
         );

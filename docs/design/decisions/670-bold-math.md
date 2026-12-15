@@ -27,7 +27,8 @@
   - `\mathcal`: 大文字のラテン文字だけ（U+1D49C〜。穴の 8 文字は Letterlike Symbols の文字）。
   - 写像は `symbols.ts` の `inMathAlphabet()`、構文は `math.ts` の `FontStyle` に 4 つのコマンドを足した。`\mathrm` と同じく引数は `{…}` が必須で、中は数式のリスト（空白は無視、`\,` 等の明示の空白と `\textcolor` は書ける）。
 - **推測しない（判断）**: 文字体系に形がないものは `component/invalid-math`（error）にし、コマンドごとの hint で書き方を示す。
-  - `\mathcal` の小文字・数字・ギリシャ文字、`\mathbf` の小文字のギリシャ文字（hint で `\boldsymbol{\theta}` を勧める）、記号・演算子（`\mathbf{x+y}`。hint で `\mathbf{x}+\mathbf{y}` と外に出すよう示す）、関数名（`\log`）、`\text{…}`、`\nabla` `\partial` など。位置はその文字・コマンドの範囲。
+  - `\mathcal` の小文字・数字・ギリシャ文字、`\mathbf` の小文字のギリシャ文字（hint で `\boldsymbol{\theta}` を勧める）、記号・演算子（`\mathbf{x+y}`。hint で `\mathbf{x}+\mathbf{y}` と外に出すよう示す）、関数名（`\log`、`\operatorname{…}`）、`\text{…}`、`\nabla` `\partial` など。位置はその文字・コマンドの範囲。
+  - 直接打ったギリシャ文字で、コマンドのないもの（`Α` U+0391、`ϰ`、`ο`）は、数式のどこでも「未対応の文字」の error にし、hint で使えるコマンドと「ラテン文字に見える大文字と omicron はラテン文字で書く（TeX と同じ）」ことを示す（`\text{…}` は勧めない）。
   - TeX の `\mathbf{a+b}` は `+` を普通に描くが、`\boldsymbol` では太字になる。どちらを採っても片方とずれるので、どちらも中に書けないことにした（外に書けば同じ図になる）。
   - 内側の `\mathrm{…}` や別の文字体系のコマンドは外側を置き換える（TeX の math alphabet と同じ。`\mathbf{x\mathrm{d}}` は 𝐱d）。
 - **添字とアクセント（判断: `\mathrm` と同じ扱い）**: 添字は群の後に書く（`\mathbf{W}_q`、`\boldsymbol{\theta}_t`）。群の中の添字（`\mathbf{x_i}`）は TeX と同じく添字も太字になる。アクセントは `\hat{\mathbf{x}}` と `\mathbf{\hat x}` のどちらでも同じ run（𝐱 にアクセント）になる。`\mathrm` がどちらの順でも書けるのに合わせた。

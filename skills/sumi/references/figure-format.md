@@ -144,7 +144,8 @@ included (math with a command, `_` or `^` gets `component/unsupported-in-auto`).
 real, searchable text in the bundled STIX Two math fonts:
 
 - Letters and lowercase Greek are italic variables (`$x$`, `$\alpha$`, or `α`
-  typed directly); digits, uppercase Greek and symbols are upright.
+  typed directly); digits, uppercase Greek and symbols are upright. Typed Greek
+  needs a command of its own: write a capital that looks Latin (`Α`) as `A`.
 - `_` / `^`: one level of sub/superscript, one character or `{…}`
   (`$W_{\mathrm{out}}$`; not `$x_{i_j}$`), 0.7× the label size (structured layout: raised to `figure.target.minFontSize`, up to the label size); both on one base
   are drawn one after the other, not stacked.
@@ -161,7 +162,8 @@ real, searchable text in the bundled STIX Two math fonts:
   `\mathcal{…}` takes uppercase Latin only (`$\mathcal{G}=(V,E)$`). Put scripts,
   operators and `\text{…}` outside the braces (`$\mathbf{W}_q$`,
   `$\mathbf{x}+\mathbf{y}$`); accents work either way (`$\hat{\mathbf{x}}$`).
-  Anything else inside them (`\mathbf{\alpha}`: use `\boldsymbol`, `\mathcal{g}`)
+  Anything else inside them (`\mathbf{\alpha}`: use `\boldsymbol`, `\mathcal{g}`,
+  functions such as `\log` or `\operatorname{…}`)
   is `component/invalid-math`. The text is drawn and extracted as Unicode math
   letters (𝐖, 𝜽, 𝒢).
 - Write ∅ ("no object", empty set) as `$\emptyset$`: a typed ∅ in Inter looks like ø.

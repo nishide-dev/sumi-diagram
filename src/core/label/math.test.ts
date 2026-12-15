@@ -304,6 +304,24 @@ describe("parseLabel", () => {
     expect(failure("$\\mathbf x$").message).toContain("braces");
     expect(failure("$\\mathcal{\\hat g}$")).toMatchObject({ at: "g" });
     expect(failure("$\\mathfrak{g}$").hint).toContain("\\mathbf{…}");
+    // \operatorname is a function name too, like \log.
+    for (const label of ["$\\mathbf{\\operatorname{log}}$", "$\\bm{\\operatorname{f}}$"]) {
+      expect(failure(label)).toMatchObject({
+        at: "\\operatorname",
+        message: expect.stringContaining("cannot be drawn in"),
+        hint: expect.stringContaining("functions"),
+      });
+    }
+    expect(failure("$\\mathcal{\\operatorname{L}}$").hint).toBe(failure("$\\mathcal{\\log}$").hint);
+    // Greek typed directly that has no command: a hint naming the command forms, in or out of an alphabet.
+    for (const label of ["$\\mathbf{Α}$", "$\\boldsymbol{ϰ}$", "$Α$", "$ϰ$", "$ο$"]) {
+      const error = failure(label);
+      expect(error.message).toContain("is not supported in label math");
+      expect(error.hint).toContain("\\alpha … \\omega");
+      expect(error.hint).toContain("as the Latin letter");
+      expect(error.hint).not.toContain("\\text{…}");
+    }
+    expect(failure("$\\bm{@}$").hint).toContain("\\text{…}");
   });
 
   test("looksLikeMath finds math syntax, not dollar amounts", () => {
