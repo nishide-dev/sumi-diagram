@@ -6,7 +6,14 @@ import { fontFileFor } from "../../lint/geometry/measure";
 import { DEFAULT_FONT_SET_ID, getFontSet } from "../theme/fonts";
 import { literalNewlines, looksLikeMath, type MarkupRun, parseLabel } from "./math";
 import { isSpaceRun, labelRuns } from "./runs";
-import { ACCENT_COMMANDS, ASCII_SYMBOLS, SPACE_COMMANDS, SYMBOL_COMMANDS } from "./symbols";
+import {
+  ACCENT_COMMANDS,
+  ASCII_SYMBOLS,
+  MEDIUM_SPACE,
+  SPACE_COMMANDS,
+  SYMBOL_COMMANDS,
+  THICK_SPACE,
+} from "./symbols";
 
 const fonts = getFontSet(DEFAULT_FONT_SET_ID);
 if (fonts === undefined) throw new Error("no default font set");
@@ -220,6 +227,85 @@ describe("parseLabel", () => {
     }
   });
 
+  test("\\mathbf, \\boldsymbol / \\bm and \\mathcal draw Mathematical Alphanumeric Symbols (#670)", () => {
+    expect(runs("$\\mathbf{W}x$")).toEqual([[r("𝐖", "math"), r("x", "math-italic")]]);
+    expect(runs("$\\boldsymbol{\\theta}_t$")).toEqual([
+      [r("𝜽", "math"), r("t", "math-italic", "sub")],
+    ]);
+    expect(runs("$\\mathcal{G}=(V,E)$")).toEqual([
+      [
+        r(`𝒢${THICK_SPACE}=${THICK_SPACE}(`, "math"),
+        r("V", "math-italic"),
+        r(",", "math"),
+        r("E", "math-italic"),
+        r(")", "math"),
+      ],
+    ]);
+    // \mathbf: bold upright Latin, digits and capital Greek.
+    expect(runs("$\\mathbf{aZ09\\Sigma\\Omega}$")).toEqual([[r("𝐚𝐙𝟎𝟗𝚺𝛀", "math")]]);
+    // \boldsymbol and \bm: bold italic letters (lower-case Greek too); digits
+    // and capital Greek stay upright, as in TeX. Typed Greek is the same.
+    expect(runs("$\\boldsymbol{aZ1\\Gamma\\alpha\\omega\\epsilon\\varepsilon\\varphi}$")).toEqual([
+      [r("𝒂𝒁𝟏𝚪𝜶𝝎𝝐𝜺𝝋", "math")],
+    ]);
+    expect(runs("$\\bm{\\mu}$")).toEqual(runs("$\\boldsymbol{μ}$"));
+    // \mathcal: the capitals Unicode keeps in Letterlike Symbols are used where they live.
+    expect(runs("$\\mathcal{ABEFHILMRZ}$")).toEqual([[r("𝒜ℬℰℱℋℐℒℳℛ𝒵", "math")]]);
+    // Scripts, spaces, color and the inner font commands keep working.
+    expect(runs("$\\mathbf{W}_q^{\\top}$")).toEqual([
+      [r("𝐖", "math"), r("q", "math-italic", "sub"), r("⊤", "math", "sup")],
+    ]);
+    expect(runs("$x_{\\mathbf{i}}$")).toEqual([[r("x", "math-italic"), r("𝐢", "math", "sub")]]);
+    expect(runs("$\\mathbf{x y}\\,\\mathbf{\\textcolor{red}{z}}$")).toEqual([
+      [r(`𝐱𝐲${SPACE_COMMANDS.get(",")}`, "math"), { ...r("𝐳", "math"), tone: "red" }],
+    ]);
+    expect(runs("$\\mathbf{x\\mathrm{d}}$")).toEqual([[r("𝐱d", "math")]]);
+    // Accents over a bold letter, either way round (as with \mathrm).
+    const hat = { ...r("𝐱", "math"), accent: ACCENT_COMMANDS.get("hat") ?? "" };
+    expect(runs("$\\hat{\\mathbf{x}}$")).toEqual([[hat]]);
+    expect(runs("$\\mathbf{\\hat x}$")).toEqual([[hat]]);
+    // The drawn text is the Mathematical Alphanumeric Symbols.
+    expect(labelRuns("$\\mathbf{W}x + \\mathcal{L}$", { font: "regular" }).lines).toEqual([
+      `𝐖x${MEDIUM_SPACE}+${MEDIUM_SPACE}ℒ`,
+    ]);
+  });
+
+  test("what a math alphabet cannot draw is an error with a hint, not a guess (#670)", () => {
+    const failure = (label: string) => {
+      const parsed = parseLabel(label);
+      if (parsed.ok) throw new Error(`"${label}" parsed`);
+      const [error] = parsed.errors;
+      if (error === undefined) throw new Error("no error");
+      return { at: label.slice(error.start, error.end), ...error };
+    };
+    expect(failure("$\\mathcal{g}$")).toMatchObject({
+      at: "g",
+      message: '"g" cannot be drawn in \\mathcal{…} in label math.',
+      hint: expect.stringContaining("upper-case Latin letters only"),
+    });
+    expect(failure("$\\mathcal{1}$")).toMatchObject({ at: "1" });
+    expect(failure("$\\mathcal{\\Gamma}$")).toMatchObject({ at: "\\Gamma" });
+    expect(failure("$\\mathbf{\\alpha}$")).toMatchObject({
+      at: "\\alpha",
+      hint: expect.stringContaining("\\boldsymbol{\\theta}"),
+    });
+    expect(failure("$\\mathbf{α}$")).toMatchObject({ at: "α" });
+    expect(failure("$\\mathbf{x+y}$")).toMatchObject({
+      at: "+",
+      hint: expect.stringContaining("outside the braces"),
+    });
+    expect(failure("$\\boldsymbol{\\nabla}$")).toMatchObject({ at: "\\nabla" });
+    expect(failure("$\\bm{\\text{a}}$")).toMatchObject({
+      at: "\\text",
+      message: expect.stringContaining("\\bm{…}"),
+      hint: expect.stringContaining("\\bm{x}+\\bm{y}"),
+    });
+    expect(failure("$\\mathbf{\\log}$")).toMatchObject({ at: "\\log" });
+    expect(failure("$\\mathbf x$").message).toContain("braces");
+    expect(failure("$\\mathcal{\\hat g}$")).toMatchObject({ at: "g" });
+    expect(failure("$\\mathfrak{g}$").hint).toContain("\\mathbf{…}");
+  });
+
   test("looksLikeMath finds math syntax, not dollar amounts", () => {
     expect(looksLikeMath("$5 or $10")).toBe(false);
     expect(looksLikeMath("costs $5")).toBe(false);
@@ -315,6 +401,13 @@ describe("labelRuns", () => {
   });
 });
 
+/** The Greek letter commands, lower-case (italic by default) or capital. */
+const greek = (lower: boolean) =>
+  [...SYMBOL_COMMANDS]
+    .filter(([, s]) => s.greek === true && (s.italic === true) === lower)
+    .map(([name]) => `\\${name}`)
+    .join("");
+
 describe("the bundled math fonts cover everything label math draws", () => {
   const coverage = {
     math: loadGlyphCoverage(fontFileFor("math", fonts)),
@@ -329,6 +422,11 @@ describe("the bundled math fonts cover everything label math draws", () => {
       "$\\mathrm{abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ}$",
       "$\\mathit{0123456789 \\Gamma\\Delta\\Theta\\Lambda\\Xi\\Pi\\Sigma\\Upsilon\\Phi\\Psi\\Omega}$",
       "$\\mathrm{\\alpha\\beta\\gamma}$",
+      // The math alphabets (#670): every character each one takes.
+      "$\\mathbf{abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789}$",
+      "$\\boldsymbol{abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789}$",
+      `$\\mathbf{${greek(false)}} \\boldsymbol{${greek(false)}${greek(true)}}$`,
+      "$\\mathcal{ABCDEFGHIJKLMNOPQRSTUVWXYZ}$",
       // Each accent's mark in both fonts (#129).
       ...[...ACCENT_COMMANDS.keys()].map((name) => `$\\${name} x \\${name}\\Omega$`),
     ];

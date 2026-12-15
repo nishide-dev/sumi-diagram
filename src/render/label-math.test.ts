@@ -8,12 +8,13 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { checkFigure } from "../core/check";
-import { ACCENT_COMMANDS } from "../core/label/symbols";
+import { ACCENT_COMMANDS, THICK_SPACE } from "../core/label/symbols";
 import { DEFAULT_FONT_SET_ID, getFontSet } from "../core/theme/fonts";
 import { lintFigure } from "../lint";
 import { parseGlyphCoverage } from "../lint/cmap";
 import { lintGeometry } from "../lint/geometry";
 import { fontFileFor, measureLabel } from "../lint/geometry/measure";
+import { loadFontMetrics } from "../lint/metrics";
 import { readTables } from "../lint/sfnt";
 import { COMBINING_MARKS, inspectSvg } from "./inspect";
 import { svgToPdf } from "./pdf";
@@ -544,6 +545,82 @@ describe("edge cases", () => {
     ).state.diagnostics;
     expect(diagnostics.map((d) => d.code)).toEqual(["component/invalid-math"]);
     expect(diagnostics[0]?.message).toContain("nests more than 32 groups");
+  });
+});
+
+describe("math alphabets (#670)", () => {
+  const ALPHABETS = figure(
+    `  - { id: a, component: box, label: '$\\mathbf{W}x$' }
+  - { id: b, component: box, label: '$\\boldsymbol{\\theta}_t$' }
+  - { id: c, component: box, label: '$\\mathcal{G}=(V,E)$' }`,
+    "  - { from: a, to: b, label: '$\\hat{\\mathbf{x}} \\bm{1}$' }",
+    "[a, b, c]",
+  );
+
+  test("bold and calligraphic letters are drawn in STIX Two Math at their own advances", async () => {
+    const rendered = await render(ALPHABETS);
+    const math = loadFontMetrics(fontFileFor("math", fonts));
+    const labels = rendered.inspection.elements.flatMap((e) => e.labels);
+    // The SVG's text (and so search and copy) is the Mathematical Alphanumeric Symbols.
+    expect(labels.map((l) => l.text).sort()).toEqual(
+      ["𝐖x", `𝒢${THICK_SPACE}=${THICK_SPACE}(V,E)`, "𝜽t", "𝐱̂𝟏"].sort(),
+    );
+    for (const char of ["𝐖", "𝜽", "𝒢", "𝐱", "𝟏"]) expect(rendered.svg).toContain(char);
+    let styled = 0;
+    for (const label of labels) {
+      const runs = measureLabel(label, fonts).runs?.flat() ?? [];
+      for (const [i, run] of runs.entries()) {
+        // Runs follow one another without overlapping.
+        const next = runs[i + 1];
+        if (next !== undefined && !COMBINING_MARKS.test(next.text)) {
+          expect(next.x).toBeGreaterThanOrEqual(run.x + run.width - 1e-6);
+        }
+        // Mathematical Alphanumeric Symbols are outside the BMP.
+        if (![...run.text].some((c) => (c.codePointAt(0) ?? 0) > 0xffff)) continue;
+        styled++;
+        expect(run.font).toBe("math");
+        // The width is the font's own advances of these code points, not of plain letters.
+        expect(run.width).toBeCloseTo(math.measureEm(run.text) * run.fontSizeUnits, 6);
+      }
+    }
+    // 𝐖, 𝜽, "𝒢 = (", and the accented 𝐱 apart from 𝟏.
+    expect(styled).toBe(5);
+    // Bold is wider than the regular letter it stands for (STIX Two Math, units per em).
+    expect(math.advanceOf(0x1d416)).toBeGreaterThan(math.advanceOf("W".codePointAt(0) ?? 0));
+    expect(lintGeometry(rendered, { source: ALPHABETS })).toEqual([]);
+    expect(lintFigure(ALPHABETS).diagnostics.filter((d) => d.severity !== "info")).toEqual([]);
+    await expectPdfMatchesMeasure(ALPHABETS);
+    const pdf = svgToPdf(rendered.svg);
+    if (!pdf.ok) throw new Error(JSON.stringify(pdf.diagnostics));
+    const text = inspectPdf(pdf.value)
+      .glyphs.map((g) => g.text)
+      .join("");
+    expect(text).toContain("𝐖x");
+    expect(text).toContain("𝒢");
+    // The editable PPTX writes the same characters in STIX Two Math.
+    const editable = svgToEditablePptx(rendered.svg, rendered.compiled.ir);
+    if (!editable.ok) throw new Error(JSON.stringify(editable.diagnostics));
+    const slide = new TextDecoder().decode(readPptx(editable.value).get("ppt/slides/slide1.xml"));
+    expect(slide).toContain('<a:latin typeface="STIX Two Math"/>');
+    expect(slide).toContain("𝐖");
+    expect(slide).toContain("𝜽");
+  });
+
+  test("what an alphabet lacks is component/invalid-math with a hint", () => {
+    const diagnostics = checkFigure(
+      figure(
+        `  - { id: a, component: box, label: '$\\mathcal{g}$ and $\\mathbf{\\alpha}$' }`,
+        "",
+        "[a]",
+      ),
+    ).state.diagnostics;
+    expect(diagnostics.map((d) => [d.code, d.severity])).toEqual([
+      ["component/invalid-math", "error"],
+      ["component/invalid-math", "error"],
+    ]);
+    expect(diagnostics[0]?.message).toContain('label characters 11–11: "g"');
+    expect(diagnostics[0]?.hint).toContain("upper-case Latin letters only");
+    expect(diagnostics[1]?.hint).toContain("\\boldsymbol{\\theta}");
   });
 });
 

@@ -286,3 +286,64 @@ export const UNICODE_SYMBOLS: ReadonlyMap<string, MathSymbol> = new Map(
     .filter((symbol) => symbol.char.codePointAt(0) !== undefined && symbol.char > "\u007f")
     .map((symbol) => [symbol.char, symbol]),
 );
+
+/**
+ * The math alphabets of `\mathbf`, `\boldsymbol` / `\bm` and `\mathcal`
+ * (#670, design record 670-bold-math): each maps a character to its Unicode
+ * Mathematical Alphanumeric Symbol, which STIX Two Math draws in the right
+ * weight and shape.
+ */
+export type MathAlphabet = "bold" | "bold-italic" | "script";
+
+/** The bold and bold italic Greek letters past omega (U+1D6DB … / U+1D74F …), in Unicode's order. */
+const GREEK_VARIANTS = ["∂", "ϵ", "ϑ", "ϰ", "ϕ", "ϱ", "ϖ"];
+
+/** `\mathcal` capitals that Unicode places in Letterlike Symbols, not at U+1D49C + n. */
+const SCRIPT_HOLES: Readonly<Record<string, string>> = {
+  B: "ℬ",
+  E: "ℰ",
+  F: "ℱ",
+  H: "ℋ",
+  I: "ℐ",
+  L: "ℒ",
+  M: "ℳ",
+  R: "ℛ",
+};
+
+/** Offsets from a block's first code point, or `undefined` outside `[first, last]`. */
+function offset(char: string, first: string, last: string): number | undefined {
+  const code = char.codePointAt(0) ?? 0;
+  const from = first.codePointAt(0) ?? 0;
+  return code >= from && code <= (last.codePointAt(0) ?? 0) ? code - from : undefined;
+}
+
+const at = (base: number, n: number) => String.fromCodePoint(base + n);
+
+/**
+ * The character `char` (a Latin letter, a digit, or a Greek letter as
+ * `symbols.ts` draws it) in a math alphabet, or `undefined` if the alphabet
+ * has no form for it. Bold italic keeps TeX's shapes for what is upright by
+ * default: digits and capital Greek are bold upright, as `\boldsymbol` draws them.
+ */
+export function inMathAlphabet(char: string, alphabet: MathAlphabet): string | undefined {
+  const upper = offset(char, "A", "Z");
+  const lower = offset(char, "a", "z");
+  if (alphabet === "script") {
+    if (upper === undefined) return undefined;
+    return SCRIPT_HOLES[char] ?? at(0x1d49c, upper);
+  }
+  const italic = alphabet === "bold-italic";
+  if (upper !== undefined) return at(italic ? 0x1d468 : 0x1d400, upper);
+  if (lower !== undefined) return at(italic ? 0x1d482 : 0x1d41a, lower);
+  const digit = offset(char, "0", "9");
+  if (digit !== undefined) return at(0x1d7ce, digit);
+  // Capital Greek (U+0391 … U+03A9; Unicode's bold block keeps U+03A2's hole for ϴ).
+  const capital = offset(char, "Α", "Ω");
+  if (capital !== undefined && capital !== 0x11) return at(0x1d6a8, capital);
+  // Lower-case Greek is italic in TeX: only the bold italic alphabet has it.
+  if (!italic) return undefined;
+  const small = offset(char, "α", "ω");
+  if (small !== undefined) return at(0x1d736, small);
+  const variant = GREEK_VARIANTS.indexOf(char);
+  return variant > 0 ? at(0x1d74f, variant) : undefined;
+}
