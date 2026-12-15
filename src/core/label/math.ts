@@ -15,6 +15,13 @@
  *   `\,` `\:` `\;` `\ ` `\quad` `\qquad` and `~`.
  * - `\mathrm{…}`, `\mathit{…}`, `\operatorname{…}`, function names (`\log`,
  *   `\exp`, …), and `\text{…}` for text in the label's own font.
+ * - Math alphabets (#670): `\mathbf{…}` (bold upright: Latin letters, digits,
+ *   uppercase Greek), `\boldsymbol{…}` / `\bm{…}` (bold in each character's
+ *   default shape, so lowercase Greek too) and `\mathcal{…}` (uppercase Latin)
+ *   draw Unicode Mathematical Alphanumeric Symbols (𝐖, 𝜽, 𝒢) in the upright
+ *   math font. Anything an alphabet has no form for (symbols, functions,
+ *   `\text`, `\mathcal{g}`, `\mathbf{\alpha}`) is an error; an inner `\mathrm`
+ *   or alphabet replaces the outer one, as in TeX.
  * - `\textcolor{<tone>}{…}` (#186) applies a theme tone to math or text runs;
  *   nested colors override the outer color. Literal text is not interpreted.
  * - Accents `\hat` `\tilde` `\bar` `\dot` `\ddot` `\vec` over one character
@@ -30,6 +37,8 @@ import {
   ACCENT_COMMANDS,
   ASCII_SYMBOLS,
   FUNCTION_COMMANDS,
+  inMathAlphabet,
+  type MathAlphabet,
   type MathClass,
   type MathSymbol,
   MEDIUM_SPACE,
@@ -100,10 +109,14 @@ export function hasLabelMarkup(label: string): boolean {
 }
 
 const SUPPORTED_HINT =
-  "Label math supports letters, digits, Greek letters (\\alpha), _ and ^, symbols such as \\times, \\leq and \\to, \\mathrm{…}, \\mathit{…} and \\text{…}.";
+  "Label math supports letters, digits, Greek letters (\\alpha), _ and ^, symbols such as \\times, \\leq and \\to, \\mathrm{…}, \\mathit{…}, \\mathbf{…}, \\boldsymbol{…} (\\bm{…}), \\mathcal{…} and \\text{…}.";
 const ACCENT_HINT =
   "Accents (\\hat, \\tilde, \\bar, \\dot, \\ddot, \\vec) go over one character or command, e.g. \\hat{y} or \\bar\\theta; wide accents such as \\widehat{xy} are not supported.";
 const DOLLAR_HINT = "Write \\$ for a literal dollar sign.";
+/** Greek and Coptic (U+0370 …): a Greek character typed directly that label math has no command for. */
+const GREEK_BLOCK = /^[Ͱ-Ͽ]$/u;
+const GREEK_HINT =
+  "Label math takes the Greek letters it has commands for, as commands or typed: \\alpha … \\omega, \\varepsilon, \\vartheta, \\varpi, \\varrho, \\varsigma, \\varphi and \\Gamma, \\Delta, \\Theta, \\Lambda, \\Xi, \\Pi, \\Sigma, \\Upsilon, \\Phi, \\Psi, \\Omega. Capitals that look like Latin letters (Α, Β, Ε, …) and omicron are written as the Latin letter, as in TeX: A, o, \\mathbf{A}.";
 
 class MathError extends Error {
   constructor(
@@ -242,7 +255,38 @@ function closingDollar(line: string, from: number): number | undefined {
   return undefined;
 }
 
-type FontStyle = "default" | "rm" | "it";
+/**
+ * The font of a math list: the default (TeX's italic variables), `\mathrm`,
+ * `\mathit`, or a math alphabet command (#670), named by the command so
+ * that errors can name it.
+ */
+type FontStyle = "default" | "rm" | "it" | AlphabetCommand;
+
+/** The math alphabet commands (#670) and the alphabet each draws. */
+const ALPHABET_COMMANDS = {
+  mathbf: "bold",
+  boldsymbol: "bold-italic",
+  bm: "bold-italic",
+  mathcal: "script",
+} as const satisfies Record<string, MathAlphabet>;
+type AlphabetCommand = keyof typeof ALPHABET_COMMANDS;
+
+const isAlphabet = (font: FontStyle): font is AlphabetCommand =>
+  Object.hasOwn(ALPHABET_COMMANDS, font);
+
+/** What each math alphabet command takes, for its errors. */
+const ALPHABET_HINTS: Record<AlphabetCommand, string> = {
+  mathbf:
+    "\\mathbf{…} takes Latin letters, digits and upper-case Greek, e.g. \\mathbf{W}, \\mathbf{0}, \\mathbf{\\Sigma}; write bold lower-case Greek as \\boldsymbol{\\theta}, and operators, functions and \\text{…} outside the braces.",
+  boldsymbol: boldSymbolHint("boldsymbol"),
+  bm: boldSymbolHint("bm"),
+  mathcal:
+    "\\mathcal{…} takes upper-case Latin letters only, e.g. \\mathcal{G} or \\mathcal{L}; lower-case letters, digits and symbols have no calligraphic form.",
+};
+
+function boldSymbolHint(name: string): string {
+  return `\\${name}{…} takes Latin and Greek letters and digits, e.g. \\${name}{x} or \\${name}{\\theta}; write operators, functions and \\text{…} outside the braces, e.g. \\${name}{x}+\\${name}{y}.`;
+}
 
 /** An atom of a math list: its class and its runs (nucleus, then scripts). */
 interface Atom {
@@ -406,10 +450,15 @@ class MathParser {
     if (c === "\\") return this.#command(font, script);
     this.#pos += c.length;
     if (c === "~") return atom("glue", [mathRun(" ", "math")]);
+    if (isAlphabet(font) && (isLetter(c) || isDigit(c))) {
+      return atom("ord", [this.#inAlphabet(c, font, start, this.#pos)]);
+    }
     if (isLetter(c)) return atom("ord", [mathRun(c, font === "rm" ? "math" : "math-italic")]);
     if (isDigit(c)) return atom("ord", [mathRun(c, font === "it" ? "math-italic" : "math")]);
     const symbol = ASCII_SYMBOLS.get(c) ?? UNICODE_SYMBOLS.get(c);
-    if (symbol !== undefined) return atom(symbol.cls, [symbolRun(symbol, font)]);
+    if (symbol !== undefined) {
+      return atom(symbol.cls, [this.#symbolRun(symbol, font, start, this.#pos)]);
+    }
     // A character outside the BMP is two UTF-16 units; report it whole.
     const char = String.fromCodePoint(this.line.codePointAt(start) ?? 0);
     this.#pos = start + char.length;
@@ -417,7 +466,7 @@ class MathParser {
       start,
       start + char.length,
       `The character "${char}" is not supported in label math.`,
-      "Put text in \\text{…}, or move it outside the $…$.",
+      GREEK_BLOCK.test(char) ? GREEK_HINT : "Put text in \\text{…}, or move it outside the $…$.",
     );
   }
 
@@ -446,8 +495,11 @@ class MathParser {
     const space = SPACE_COMMANDS.get(name);
     if (space !== undefined) return atom("glue", [mathRun(space, "math")]);
     const symbol = SYMBOL_COMMANDS.get(name);
-    if (symbol !== undefined) return atom(symbol.cls, [symbolRun(symbol, font)]);
-    if (FUNCTION_COMMANDS.has(name)) return atom("ord", [mathRun(name, "math")]);
+    if (symbol !== undefined) return atom(symbol.cls, [this.#symbolRun(symbol, font, start, end)]);
+    if (FUNCTION_COMMANDS.has(name)) {
+      if (isAlphabet(font)) this.#notInAlphabet(`"\\${name}"`, font, start, end);
+      return atom("ord", [mathRun(name, "math")]);
+    }
     const accent = ACCENT_COMMANDS.get(name);
     if (accent !== undefined) {
       return atom("ord", [this.#accented(name, accent, start, font, script)]);
@@ -485,14 +537,28 @@ class MathParser {
       case "mathrm":
       case "mathit":
       case "operatorname": {
+        // A function name has no bold or calligraphic form, like `\log` (#670).
+        if (name === "operatorname" && isAlphabet(font)) {
+          this.#notInAlphabet(`"\\${name}{…}"`, font, start, end);
+        }
         const inner = this.#braced(name, start, (opened) =>
           this.#list("group", script, name === "mathit" ? "it" : "rm", opened),
+        );
+        return atom("ord", emit(inner, !script));
+      }
+      case "mathbf":
+      case "boldsymbol":
+      case "bm":
+      case "mathcal": {
+        const inner = this.#braced(name, start, (opened) =>
+          this.#list("group", script, name, opened),
         );
         return atom("ord", emit(inner, !script));
       }
       case "text":
       case "textrm":
       case "mbox":
+        if (isAlphabet(font)) this.#notInAlphabet(`"\\${name}{…}"`, font, start, end);
         return atom("ord", [
           { text: this.#braced(name, start, () => this.#text()), font: "text", script: "base" },
         ]);
@@ -502,6 +568,35 @@ class MathParser {
       end,
       `The command "\\${name}" is not supported in label math.`,
       SUPPORTED_HINT,
+    );
+  }
+
+  /**
+   * A symbol in the font `font`: in a math alphabet (#670), a Greek letter
+   * the alphabet has, else an error; otherwise as `symbolRun()`.
+   */
+  #symbolRun(symbol: MathSymbol, font: FontStyle, start: number, end: number): MarkupRun {
+    if (!isAlphabet(font)) return symbolRun(symbol, font);
+    if (symbol.greek !== true) {
+      this.#notInAlphabet(`"${this.line.slice(start, end)}"`, font, start, end);
+    }
+    return this.#inAlphabet(symbol.char, font, start, end);
+  }
+
+  /** The character `char` (written at `start`…`end`) in the math alphabet of `font` (#670), or an error. */
+  #inAlphabet(char: string, font: AlphabetCommand, start: number, end: number): MarkupRun {
+    const drawn = inMathAlphabet(char, ALPHABET_COMMANDS[font]);
+    if (drawn === undefined)
+      this.#notInAlphabet(`"${this.line.slice(start, end)}"`, font, start, end);
+    return mathRun(drawn, "math");
+  }
+
+  #notInAlphabet(what: string, font: AlphabetCommand, start: number, end: number): never {
+    this.#error(
+      start,
+      end,
+      `${what} cannot be drawn in \\${font}{…} in label math.`,
+      ALPHABET_HINTS[font],
     );
   }
 
@@ -625,7 +720,7 @@ class MathParser {
 
 const mathRun = (text: string, font: RunFont): MarkupRun => ({ text, font, script: "base" });
 
-function symbolRun(symbol: MathSymbol, font: FontStyle): MarkupRun {
+function symbolRun(symbol: MathSymbol, font: "default" | "rm" | "it"): MarkupRun {
   const italic =
     font === "it"
       ? symbol.greek === true || /^[A-Za-z0-9]$/.test(symbol.char)

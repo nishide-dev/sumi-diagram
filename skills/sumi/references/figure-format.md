@@ -90,6 +90,7 @@ stops with one `schema/unsatisfied-requires` instead of a list of unknown fields
 | 0.19.0 | `cuboid`: a solid drawn in oblique projection, with `dims`; `figure.projection` (`angle`, `depthScale`); container `props.plane` (`floor` / `wall`): a tilted plane group, with `props.contents: projected` laying node outlines, arrowheads and a `matrix` flat on it; `cuboid` `cells` / `highlight` and `<node>.<name>` zoom ends |
 | 0.20.0 | `sequence` arrange box (participants, lifelines, message rows, notes, bands, fragments); edge `dash` / `strands`, set `text` / `weight`, cylinder `capDepth`; `matrix` `labelAt: above` (title outside, no padding), `wrapHeaders` / `columnHeaderWidth`, `rules: true` (a table with rules only); `muted` matrix cells drawn pale |
 | 0.20.1 | `matrix` `scale` (a colour scale for cells written `{value}`) and legend `scale` entries, merged cells (`span`), `headerRotate`; a ruled matrix's legend samples have no border; `sequence` messages to several participants (`to: [b, c]`: one arrow each, the label on the first); fragment frames drawn as the theme's group frame without `variant` / `tone`; participants as tall as the tallest; row `panels: true`: the groups in the row take its height, their content sits under their titles and their titles share one band unless that makes the row taller; `geometry/panel-misaligned`; `legend` `float` (a key over free space at a corner or side of its container, adding no size; lifelines stop above it) |
+| 0.20.2 | label math `\mathbf{…}`, `\boldsymbol{…}` / `\bm{…}`, `\mathcal{…}` |
 
 ## IDs
 
@@ -143,7 +144,8 @@ included (math with a command, `_` or `^` gets `component/unsupported-in-auto`).
 real, searchable text in the bundled STIX Two math fonts:
 
 - Letters and lowercase Greek are italic variables (`$x$`, `$\alpha$`, or `α`
-  typed directly); digits, uppercase Greek and symbols are upright.
+  typed directly); digits, uppercase Greek and symbols are upright. Typed Greek
+  needs a command of its own: write a capital that looks Latin (`Α`) as `A`.
 - `_` / `^`: one level of sub/superscript, one character or `{…}`
   (`$W_{\mathrm{out}}$`; not `$x_{i_j}$`), 0.7× the label size (structured layout: raised to `figure.target.minFontSize`, up to the label size); both on one base
   are drawn one after the other, not stacked.
@@ -153,6 +155,17 @@ real, searchable text in the bundled STIX Two math fonts:
   `\ldots` `\cdots` `\langle` `\rangle` `\emptyset`, functions (`\log` `\exp` `\sin` `\tanh` `\max` …;
   others `\operatorname{softmax}`; no space after one: `$\tanh\,x$`), `\mathrm{…}`,
   `\mathit{…}`, `\text{…}` (any text, Japanese too).
+- **Bold and calligraphic** (0.20.2): `\mathbf{…}` is bold upright (Latin letters,
+  digits, uppercase Greek: `$\mathbf{W}x$`, `$\mathbf{\Sigma}$`); `\boldsymbol{…}`
+  or `\bm{…}` is bold in each character's usual shape (italic letters and lowercase
+  Greek, upright digits and uppercase Greek: `$\boldsymbol{\theta}_t$`);
+  `\mathcal{…}` takes uppercase Latin only (`$\mathcal{G}=(V,E)$`). Put scripts,
+  operators and `\text{…}` outside the braces (`$\mathbf{W}_q$`,
+  `$\mathbf{x}+\mathbf{y}$`); accents work either way (`$\hat{\mathbf{x}}$`).
+  Anything else inside them (`\mathbf{\alpha}`: use `\boldsymbol`, `\mathcal{g}`,
+  functions such as `\log` or `\operatorname{…}`)
+  is `component/invalid-math`. The text is drawn and extracted as Unicode math
+  letters (𝐖, 𝜽, 𝒢).
 - Write ∅ ("no object", empty set) as `$\emptyset$`: a typed ∅ in Inter looks like ø.
 - **Accents** `\hat` `\tilde` `\bar` `\dot` `\ddot` `\vec` over **one** character
   or command: `$\hat{y}$`, `$\hat y$`, `$\bar\theta$`, `$\hat{\nabla}$`. A script
@@ -162,8 +175,8 @@ real, searchable text in the bundled STIX Two math fonts:
   operators and relations but **none after a comma**: `$x_1,\,\ldots,\,x_n$`
   (`\,` `\:` `\;` `\quad` `~`). Math is regular weight even in bold labels.
   `\$` outside `$...$` is a literal dollar sign.
-- Not supported (`component/invalid-math`): `\frac`, `\sqrt`, `\mathbf`,
-  `\mathbb`, wide accents (`\widehat`, `\widetilde`, `\overline`,
+- Not supported (`component/invalid-math`): `\frac`, `\sqrt`,
+  `\mathbb`, `\mathscr`, `\mathfrak`, wide accents (`\widehat`, `\widetilde`, `\overline`,
   `\overrightarrow`), an accent over several characters (`\hat{xy}`,
   `\hat{x_t}`: write `\hat{x}_t`) or another accent, matrices, `$$`, nested
   scripts, an unclosed `$` or `{`, unknown characters (`@`, `ℝ`, `ŷ`). Use the
